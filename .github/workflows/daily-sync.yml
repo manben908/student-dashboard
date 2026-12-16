@@ -1,1 +1,70 @@
-# placeholder
+name: 每日同步學生試算表並更新加密儀表板
+
+on:
+  schedule:
+    # 每天 04:00 UTC = 澳門時間 (Asia/Macau, UTC+8) 中午 12:00
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_notify:
+        description: '強制寄出一次測試 Email 通知（即使無新提交）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安裝加密套件
+        run: pip install -r requirements.txt
+
+      - name: 雲端匯出試算表、加密儀表板與偵測新提交
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FORCE_NOTIFY: ${{ github.event.inputs.force_notify || 'false' }}
+        run: python3 scripts/cloud_sync.py
+
+      - name: 儲存加密比對狀態檔（零明文）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/state.enc
+          git diff --staged --quiet || (git commit -m "chore: update encrypted sync state [skip ci]" && git push)
+
+      - name: 設定 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上傳加密儀表板頁面
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: 發佈到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
