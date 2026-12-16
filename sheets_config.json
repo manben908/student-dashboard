@@ -1,0 +1,50 @@
+{
+  "dashboard_title": "學生網上資料統整與獨立分析儀表板",
+  "sheets": [
+    {
+      "key": "typing_CN",
+      "name": "typing_CN",
+      "label": "中文打字練習與測驗",
+      "file_id": "1AOct37IBL6dR-dw-ZSVRmnCD1NRXwGaEvK9DNQLb_iw",
+      "parser": "typing_cn",
+      "color": "#4f46e5",
+      "enabled": true
+    },
+    {
+      "key": "TIMSS_模擬_成績",
+      "name": "TIMSS_模擬_成績",
+      "label": "TIMSS 科學模擬成績",
+      "file_id": "1DTJak-FCBugH_QhWLJtgGHP2oYCwhVaxE_jfpOkro-g",
+      "parser": "timss",
+      "color": "#0891b2",
+      "enabled": true
+    },
+    {
+      "key": "2627加分",
+      "name": "2627加分",
+      "label": "2627 課堂加分紀錄",
+      "file_id": "1bewoSH0DGYY6eCAoY9fVqoE17c3Ch3SajOVZbaZA_WA",
+      "parser": "bonus_2627",
+      "color": "#059669",
+      "enabled": true
+    },
+    {
+      "key": "網站評核遊戲成績",
+      "name": "網站評核遊戲成績",
+      "label": "網站評核遊戲成績",
+      "file_id": "1hcYnthL_jDoOBqWiYSBHInJk4TFkkFc3GWBxfrSI_5g",
+      "parser": "game_scores",
+      "color": "#d97706",
+      "enabled": true
+    },
+    {
+      "key": "P3_風的形成_評估",
+      "name": "P3_風的形成_評估",
+      "label": "P3 風的形成網上評估",
+      "file_id": "1mQ5sooI5HZ56uUB5b337MatZ8r4TkCl1ePETNlPbl1Q",
+      "parser": "p3_wind",
+      "color": "#e11d48",
+      "enabled": true
+    }
+  ]
+}
