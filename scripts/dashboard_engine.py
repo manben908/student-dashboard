@@ -1815,12 +1815,133 @@ SHARED_CSS = """
   .login-btn { width: 100%; padding: 11px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: #4f46e5; color: #fff; cursor: pointer; }
   .login-btn:hover { background: #4338ca; }
   .login-err { color: #dc2626; font-size: 13px; margin-top: 10px; min-height: 18px; font-weight: 600; }
+  /* Live Sync Banner & Management Modal */
+  .btn-sync { background: #10b981; color: #fff; }
+  .btn-sync:disabled { opacity: 0.65; cursor: not-allowed; }
+  #syncBanner { display: none; background: #eef2ff; border-bottom: 1px solid #c7d2fe; padding: 10px 24px; }
+  .sync-banner-inner { max-width: 1360px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: #1e1b4b; }
+  .sync-progress-wrap { flex: 1; min-width: 180px; max-width: 320px; height: 8px; background: #cbd5e1; border-radius: 999px; overflow: hidden; }
+  .sync-progress-bar { height: 100%; width: 15%; background: linear-gradient(90deg, #4f46e5, #10b981); border-radius: 999px; transition: width .4s ease; }
+  .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+  .modal-backdrop.open { display: flex; }
+  .modal-box { width: 100%; max-width: 680px; max-height: 88vh; overflow-y: auto; background: #fff; border-radius: 16px; padding: 22px 24px; box-shadow: 0 24px 60px rgba(0,0,0,.28); }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .modal-head h3 { margin: 0; font-size: 17px; }
+  .mgr-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; background: #fcfcfd; }
+  .mgr-item.paused { opacity: 0.62; background: #f8fafc; }
+  .mgr-form { background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-top: 12px; }
+  .mgr-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .mgr-field label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 4px; }
+  .mgr-field input, .mgr-field select { width: 100%; }
+  .btn-danger { background: #fee2e2; color: #991b1b; }
+  .btn-primary { background: #4f46e5; color: #fff; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  .hint-box { font-size: 12px; color: #475569; background: #f1f5f9; border-radius: 9px; padding: 10px 12px; line-height: 1.6; }
 """
 
 
 def build_html_document(payload, encrypted_bundle=None):
     is_enc = encrypted_bundle is not None
-    lock_btn = '<button class="btn btn-outline" onclick="lockDashboard()">鎖定／登出</button>' if is_enc else ''
+    cloud_btns = (
+        '<button id="syncNowBtn" class="btn btn-sync" onclick="handleInstantSync()">🔄 即時更新</button>'
+        '<button class="btn btn-outline" onclick="openManagerModal()">⚙️ 管理資料源</button>'
+        '<button class="btn btn-outline" onclick="lockDashboard()">鎖定／登出</button>'
+    ) if is_enc else ''
+
+    cloud_modals_html = """
+<div id="syncBanner">
+  <div class="sync-banner-inner">
+    <strong id="syncBannerTitle">🔄 正在進行雲端即時同步...</strong>
+    <span id="syncBannerStatus" style="color:#475569;">準備觸發 GitHub Actions</span>
+    <div class="sync-progress-wrap"><div id="syncProgressBar" class="sync-progress-bar"></div></div>
+    <button class="btn btn-soft btn-sm" onclick="reloadLatestPage()">立即重新整理</button>
+  </div>
+</div>
+
+<!-- Instant Sync & Token Setup Modal -->
+<div id="syncModal" class="modal-backdrop" onclick="if(event.target===this) closeSyncModal()">
+  <div class="modal-box" style="max-width:540px;">
+    <div class="modal-head">
+      <h3>🔄 雲端即時更新設定</h3>
+      <button class="btn btn-soft btn-sm" onclick="closeSyncModal()">關閉 ✕</button>
+    </div>
+    <div class="hint-box" style="margin-bottom:14px;">
+      <b>選項 A（推薦，設定一次即永久一鍵即時更新）：</b><br/>
+      填入專屬此 Repo 的 GitHub Fine-Grained Token（僅儲存在你這台裝置的瀏覽器本機，絕不上傳），之後按「🔄 即時更新」就能直接在網頁內觸發同步並自動刷新最新圖表！<br/>
+      <a class="link-sheet" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">👉 點此產生 Token ↗</a>（選 <code>Only select repositories → student-dashboard</code>，權限開 <code>Actions: Read and write</code> 與 <code>Contents: Read and write</code>）
+    </div>
+    <div class="mgr-field" style="margin-bottom:12px;">
+      <label>GitHub Fine-Grained Token（僅存於本機瀏覽器）</label>
+      <input id="ghTokenInput" type="password" placeholder="貼上 github_pat_... 或 ghp_..." />
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="saveTokenAndSync()">儲存 Token 並立即同步</button>
+        <button class="btn btn-danger btn-sm" onclick="clearSavedToken()">清除本機 Token</button>
+      </div>
+    </div>
+    <div style="border-top:1px solid #e2e8f0;padding-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+      <span style="font-size:12px;color:#64748b;">選項 B（免設 Token）：</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-soft btn-sm" onclick="reloadLatestPage()">僅重新載入最新網頁</button>
+        <a class="btn btn-soft btn-sm" style="text-decoration:none;" href="https://github.com/manben908/student-dashboard/actions/workflows/daily-sync.yml" target="_blank" rel="noopener">開啟 GitHub 手動更新 ↗</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Live Data Source Manager Modal -->
+<div id="mgrModal" class="modal-backdrop" onclick="if(event.target===this) closeManagerModal()">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>⚙️ 資料源管理（新增／暫停／刪除 Google Sheet）</h3>
+      <button class="btn btn-soft btn-sm" onclick="closeManagerModal()">關閉 ✕</button>
+    </div>
+    <div class="hint-box" style="margin-bottom:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+      <span>新增試算表前，請先將該 Sheet 設為「檢視者」共用給：<code style="font-weight:700;color:#1e1b4b;">sheets-reader@scenic-genre-423412-b0.iam.gserviceaccount.com</code></span>
+      <button class="btn btn-soft btn-sm" onclick="copyBotEmail()">複製電郵</button>
+    </div>
+    <div id="mgrStatusMsg" style="font-size:12px;font-weight:600;margin-bottom:10px;color:#4f46e5;"></div>
+    <div id="mgrList"></div>
+    <div class="mgr-form">
+      <div style="font-size:13px;font-weight:700;margin-bottom:10px;">＋ 新增 Google Sheet 資料源</div>
+      <div class="mgr-field" style="margin-bottom:10px;">
+        <label>Google Sheet 連結或 File ID *</label>
+        <input id="mgrNewUrl" type="text" placeholder="貼上 https://docs.google.com/spreadsheets/d/... 或 File ID" />
+      </div>
+      <div class="mgr-row">
+        <div class="mgr-field">
+          <label>顯示名稱 *</label>
+          <input id="mgrNewName" type="text" placeholder="例如：P4_太陽能評估" />
+        </div>
+        <div class="mgr-field">
+          <label>說明標題</label>
+          <input id="mgrNewLabel" type="text" placeholder="例如：P4 太陽能網上評估" />
+        </div>
+        <div class="mgr-field">
+          <label>分析模式</label>
+          <select id="mgrNewParser">
+            <option value="generic">generic（通用智能分析，推薦）</option>
+            <option value="typing_cn">typing_cn（打字多班級）</option>
+            <option value="timss">timss（TIMSS 科學）</option>
+            <option value="bonus_2627">bonus_2627（課堂加分矩陣）</option>
+            <option value="game_scores">game_scores（遊戲關卡）</option>
+            <option value="p3_wind">p3_wind（Q1–Q10 逐題）</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn btn-soft btn-sm" onclick="addSheetToDraft()">加入清單</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;">
+      <button class="btn btn-soft btn-sm" onclick="openSyncModal()">🔑 設定／管理 GitHub Token</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-soft btn-sm" onclick="copyDraftConfig()">複製設定 JSON</button>
+        <button id="mgrSaveBtn" class="btn btn-primary" onclick="saveConfigAndSync()">💾 儲存並即時更新儀表板</button>
+      </div>
+    </div>
+  </div>
+</div>
+""" if is_enc else ""
 
     login_html = ""
     boot_js = ""
@@ -1844,12 +1965,31 @@ def build_html_document(payload, encrypted_bundle=None):
 """
         boot_js = f"""
 const ENC_BUNDLE = {bundle_json};
+const GH_OWNER = 'manben908';
+const GH_REPO = 'student-dashboard';
+const GH_WORKFLOW = 'daily-sync.yml';
+const GH_TOKEN_KEY = 'student_dash_gh_token';
+const MGR_COLORS = ['#4f46e5','#0891b2','#059669','#d97706','#e11d48','#7c3aed','#2563eb','#db2777'];
+let mgrDraftSheets = [];
+let mgrConfigSha = null;
+let syncPollTimer = null;
 
 function b64ToBytes(b64) {{
   const bin = atob(b64);
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return arr;
+}}
+
+function utf8ToBase64(str) {{
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}}
+
+function base64ToUtf8(b64) {{
+  return new TextDecoder().decode(b64ToBytes(b64.replace(/\\n/g, '')));
 }}
 
 async function decryptPayload(password) {{
@@ -1906,6 +2046,266 @@ function lockDashboard() {{
   location.reload();
 }}
 
+function reloadLatestPage() {{
+  const base = location.origin + location.pathname;
+  location.replace(base + '?v=' + Date.now());
+}}
+
+function getSavedToken() {{
+  return (localStorage.getItem(GH_TOKEN_KEY) || '').trim();
+}}
+
+function openSyncModal() {{
+  document.getElementById('ghTokenInput').value = getSavedToken();
+  document.getElementById('syncModal').classList.add('open');
+}}
+
+function closeSyncModal() {{
+  document.getElementById('syncModal').classList.remove('open');
+}}
+
+function clearSavedToken() {{
+  localStorage.removeItem(GH_TOKEN_KEY);
+  document.getElementById('ghTokenInput').value = '';
+  alert('已清除此瀏覽器儲存的 GitHub Token。');
+}}
+
+function saveTokenAndSync() {{
+  const tok = document.getElementById('ghTokenInput').value.trim();
+  if (!tok) {{ alert('請先貼上 GitHub Fine-Grained Token。'); return; }}
+  localStorage.setItem(GH_TOKEN_KEY, tok);
+  closeSyncModal();
+  triggerCloudWorkflowSync();
+}}
+
+function handleInstantSync() {{
+  if (!getSavedToken()) {{
+    openSyncModal();
+    return;
+  }}
+  triggerCloudWorkflowSync();
+}}
+
+function setSyncBanner(title, status, pct) {{
+  const banner = document.getElementById('syncBanner');
+  banner.style.display = 'block';
+  document.getElementById('syncBannerTitle').textContent = title;
+  document.getElementById('syncBannerStatus').textContent = status;
+  document.getElementById('syncProgressBar').style.width = pct + '%';
+}}
+
+async function ghApiFetch(path, opts = {{}}) {{
+  const tok = getSavedToken();
+  const headers = Object.assign({{
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  }}, opts.headers || {{}});
+  if (tok) headers['Authorization'] = 'Bearer ' + tok;
+  const resp = await fetch('https://api.github.com' + path, Object.assign({{}}, opts, {{ headers }}));
+  if (!resp.ok) {{
+    let detail = '';
+    try {{ const j = await resp.json(); detail = j.message || ''; }} catch(e) {{}}
+    throw new Error(`GitHub API ${{resp.status}}${{detail ? '：' + detail : ''}}`);
+  }}
+  if (resp.status === 204) return null;
+  return resp.json();
+}}
+
+async function triggerCloudWorkflowSync() {{
+  const btn = document.getElementById('syncNowBtn');
+  if (syncPollTimer) clearInterval(syncPollTimer);
+  btn.disabled = true;
+  btn.textContent = '⏳ 同步中...';
+  const startedAt = Date.now();
+  setSyncBanner('🔄 正在觸發雲端即時更新...', '送出同步請求至 GitHub Actions', 15);
+  try {{
+    await ghApiFetch(`/repos/${{GH_OWNER}}/${{GH_REPO}}/actions/workflows/${{GH_WORKFLOW}}/dispatches`, {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ ref: 'main' }})
+    }});
+    setSyncBanner('🔄 雲端同步已啟動', '排隊等待雲端伺服器執行（約需 50–70 秒）...', 30);
+
+    let polls = 0;
+    syncPollTimer = setInterval(async () => {{
+      polls++;
+      const elapsed = Math.round((Date.now() - startedAt) / 1000);
+      try {{
+        const data = await ghApiFetch(`/repos/${{GH_OWNER}}/${{GH_REPO}}/actions/workflows/${{GH_WORKFLOW}}/runs?per_page=3&t=${{Date.now()}}`);
+        const run = (data.workflow_runs || []).find(r => new Date(r.created_at).getTime() >= startedAt - 15000);
+        if (!run) {{
+          setSyncBanner('🔄 雲端同步排隊中...', `已等待 ${{elapsed}} 秒，正在建立執行工作...`, Math.min(45, 30 + polls * 2));
+          return;
+        }}
+        if (run.status === 'queued') {{
+          setSyncBanner('🔄 雲端同步排隊中...', `Run #${{run.run_number}} 排隊中（${{elapsed}} 秒）`, 40);
+        }} else if (run.status === 'in_progress') {{
+          setSyncBanner('⚙️ 正在抓取最新 Google Sheets 並加密部署...', `Run #${{run.run_number}} 執行中（${{elapsed}} 秒）`, Math.min(88, 50 + polls * 3));
+        }} else if (run.status === 'completed') {{
+          clearInterval(syncPollTimer);
+          syncPollTimer = null;
+          if (run.conclusion === 'success') {{
+            setSyncBanner('✅ 雲端同步與部署完成！', `耗時 ${{elapsed}} 秒，5 秒後自動載入最新數據...`, 100);
+            setTimeout(() => reloadLatestPage(), 5000);
+          }} else {{
+            setSyncBanner('⚠️ 同步執行失敗', `Run #${{run.run_number}} 狀態：${{run.conclusion}}，請到 GitHub Actions 查看日誌`, 100);
+            btn.disabled = false;
+            btn.textContent = '🔄 即時更新';
+          }}
+        }}
+      }} catch (pollErr) {{
+        if (polls > 30) {{
+          clearInterval(syncPollTimer);
+          setSyncBanner('⚠️ 輪詢逾時', '同步可能仍在背景執行，請稍後按「立即重新整理」。', 90);
+          btn.disabled = false;
+          btn.textContent = '🔄 即時更新';
+        }}
+      }}
+    }}, 4500);
+  }} catch (e) {{
+    setSyncBanner('❌ 無法觸發即時更新', e.message + '（請檢查 Token 是否已授權 Actions: Read and write）', 0);
+    btn.disabled = false;
+    btn.textContent = '🔄 即時更新';
+    openSyncModal();
+  }}
+}}
+
+// ---------- Live Data Source Manager ----------
+function extractSheetId(raw) {{
+  const s = String(raw || '').trim();
+  const m1 = s.match(/\\/d\\/([a-zA-Z0-9_-]+)/);
+  if (m1) return m1[1];
+  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m2) return m2[1];
+  return s;
+}}
+
+function copyBotEmail() {{
+  const email = 'sheets-reader@scenic-genre-423412-b0.iam.gserviceaccount.com';
+  if (navigator.clipboard) navigator.clipboard.writeText(email).then(() => alert('已複製機器人電郵：' + email));
+}}
+
+async function openManagerModal() {{
+  document.getElementById('mgrModal').classList.add('open');
+  const statusEl = document.getElementById('mgrStatusMsg');
+  statusEl.textContent = '正在讀取 GitHub 最新 sheets_config.json...';
+  try {{
+    const res = await ghApiFetch(`/repos/${{GH_OWNER}}/${{GH_REPO}}/contents/sheets_config.json?ref=main&t=${{Date.now()}}`);
+    mgrConfigSha = res.sha;
+    const parsed = JSON.parse(base64ToUtf8(res.content));
+    mgrDraftSheets = parsed.sheets || [];
+    statusEl.textContent = `已載入雲端最新設定（共 ${{mgrDraftSheets.length}} 份資料源）`;
+  }} catch (e) {{
+    mgrConfigSha = null;
+    mgrDraftSheets = JSON.parse(JSON.stringify(APP.sheets_meta || []));
+    statusEl.textContent = '已載入目前儀表板清單（如需直接儲存回 GitHub，請先設定 Token）';
+  }}
+  renderMgrList();
+}}
+
+function closeManagerModal() {{
+  document.getElementById('mgrModal').classList.remove('open');
+}}
+
+function renderMgrList() {{
+  const el = document.getElementById('mgrList');
+  if (!mgrDraftSheets.length) {{
+    el.innerHTML = '<div class="empty-state">目前沒有資料源，請在下方新增。</div>';
+    return;
+  }}
+  el.innerHTML = mgrDraftSheets.map((s, idx) => `
+    <div class="mgr-item ${{s.enabled === false ? 'paused' : ''}}">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <span style="width:11px;height:11px;border-radius:50%;background:${{esc(s.color || '#4f46e5')}};flex-shrink:0;"></span>
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13px;">${{esc(s.name)}} <span class="badge badge-gray">${{esc(s.parser || 'generic')}}</span> ${{s.enabled === false ? '<span class="badge badge-amber">已暫停</span>' : '<span class="badge badge-green">啟用中</span>'}}</div>
+          <div style="font-size:11px;color:#64748b;word-break:break-all;">ID: ${{esc(s.file_id)}}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button class="btn btn-soft btn-sm" onclick="toggleDraftSheet(${{idx}})">${{s.enabled === false ? '啟用' : '暫停'}}</button>
+        <button class="btn btn-danger btn-sm" onclick="removeDraftSheet(${{idx}})">刪除</button>
+      </div>
+    </div>
+  `).join('');
+}}
+
+function toggleDraftSheet(idx) {{
+  mgrDraftSheets[idx].enabled = mgrDraftSheets[idx].enabled === false ? true : false;
+  renderMgrList();
+}}
+
+function removeDraftSheet(idx) {{
+  if (!confirm(`確定要移除「${{mgrDraftSheets[idx].name}}」嗎？（不影響 Google Drive 原檔）`)) return;
+  mgrDraftSheets.splice(idx, 1);
+  renderMgrList();
+}}
+
+function addSheetToDraft() {{
+  const rawUrl = document.getElementById('mgrNewUrl').value.trim();
+  const name = document.getElementById('mgrNewName').value.trim();
+  const label = document.getElementById('mgrNewLabel').value.trim() || name;
+  const parser = document.getElementById('mgrNewParser').value;
+  const fid = extractSheetId(rawUrl);
+  if (!fid || !name) {{ alert('請填入 Google Sheet 連結（或 File ID）以及顯示名稱。'); return; }}
+  if (mgrDraftSheets.some(s => s.file_id === fid)) {{ alert('此試算表 ID 已在清單中！'); return; }}
+  const key = name.replace(/[\\\\/:*?"<>|\\s]+/g, '_').replace(/^_+|_+$/g, '') || ('sheet_' + Date.now());
+  const used = new Set(mgrDraftSheets.map(s => s.color));
+  const color = MGR_COLORS.find(c => !used.has(c)) || MGR_COLORS[mgrDraftSheets.length % MGR_COLORS.length];
+  mgrDraftSheets.push({{ key, name, label, file_id: fid, parser, color, enabled: true }});
+  document.getElementById('mgrNewUrl').value = '';
+  document.getElementById('mgrNewName').value = '';
+  document.getElementById('mgrNewLabel').value = '';
+  renderMgrList();
+  document.getElementById('mgrStatusMsg').textContent = `已加入「${{name}}」，請按右下角「儲存並即時更新儀表板」套用！`;
+}}
+
+function buildDraftConfigJson() {{
+  return JSON.stringify({{
+    dashboard_title: '學生網上資料統整與獨立分析儀表板',
+    sheets: mgrDraftSheets
+  }}, null, 2) + '\\n';
+}}
+
+function copyDraftConfig() {{
+  const txt = buildDraftConfigJson();
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => alert('已複製最新 sheets_config.json！'));
+}}
+
+async function saveConfigAndSync() {{
+  if (!getSavedToken()) {{
+    alert('需要設定一次 GitHub Token 才能從網頁直接儲存並同步（若不設 Token，可點「複製設定 JSON」手動貼到 GitHub）。');
+    closeManagerModal();
+    openSyncModal();
+    return;
+  }}
+  const btn = document.getElementById('mgrSaveBtn');
+  btn.disabled = true;
+  btn.textContent = '儲存中...';
+  try {{
+    // Always fetch freshest sha right before writing
+    const meta = await ghApiFetch(`/repos/${{GH_OWNER}}/${{GH_REPO}}/contents/sheets_config.json?ref=main&t=${{Date.now()}}`);
+    const contentB64 = utf8ToBase64(buildDraftConfigJson());
+    await ghApiFetch(`/repos/${{GH_OWNER}}/${{GH_REPO}}/contents/sheets_config.json`, {{
+      method: 'PUT',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{
+        message: 'chore: update sheets_config.json from dashboard UI',
+        content: contentB64,
+        sha: meta.sha,
+        branch: 'main'
+      }})
+    }});
+    closeManagerModal();
+    triggerCloudWorkflowSync();
+  }} catch (e) {{
+    alert('儲存失敗：' + e.message + '\\n請確認 Token 具備 Contents: Read and write 權限。');
+  }} finally {{
+    btn.disabled = false;
+    btn.textContent = '💾 儲存並即時更新儀表板';
+  }}
+}}
+
 (function autoResume() {{
   const saved = sessionStorage.getItem('student_dash_pwd');
   if (saved) tryUnlock(saved, true);
@@ -1936,10 +2336,11 @@ function lockDashboard() {{
       <div class="header-actions">
         <span id="newPill" class="pill"></span>
         <button class="btn" onclick="exportConsolidatedCSV()">下載統整 CSV</button>
-        {lock_btn}
+        {cloud_btns}
       </div>
     </div>
   </header>
+  {cloud_modals_html}
   <nav class="tabs"><div class="tabs-inner" id="tabBar"></div></nav>
   <main id="panelsRoot"></main>
 </div>
