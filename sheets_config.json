@@ -45,6 +45,15 @@
       "parser": "p3_wind",
       "color": "#e11d48",
       "enabled": true
+    },
+    {
+      "key": "P3_折射對戰遊戲",
+      "name": "P3_折射對戰遊戲",
+      "label": "P3_折射對戰遊戲",
+      "file_id": "1TUObkyVUi7P4garRq2gnVaekOmZCXDTBs_aDr5qI-O0",
+      "parser": "generic",
+      "color": "#7c3aed",
+      "enabled": true
     }
   ]
 }
